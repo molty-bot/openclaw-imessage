@@ -944,6 +944,11 @@ async function runRpcServer({ dbPath }) {
         case "send": {
           const target = parseSendTarget(params);
           let text = String(params.text ?? "");
+
+          // Strip [[reply_to:XXX]] and [[reply_to_current]] tags that OpenClaw core prepends.
+          // iMessage has no native reply-threading API, so these would leak as raw text.
+          text = text.replace(/\[\[\s*(?:reply_to_current|reply_to\s*:\s*[^\]\n]*)\s*\]\]\s*/gi, "").trim();
+
           const filePath = params.file ? normalizeAttachmentPath(params.file) : "";
 
           if (!target) {
