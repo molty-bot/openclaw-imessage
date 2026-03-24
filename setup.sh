@@ -110,10 +110,17 @@ if (!cfg || typeof cfg !== "object") cfg = {};
 if (!cfg.channels || typeof cfg.channels !== "object") cfg.channels = {};
 if (!cfg.channels.imessage || typeof cfg.channels.imessage !== "object") cfg.channels.imessage = {};
 
+const homeDir = String(process.env.HOME || "").trim() || os.homedir();
+
 cfg.channels.imessage.enabled = true;
 cfg.channels.imessage.cliPath = cliPath;
+if (!cfg.channels.imessage.dbPath) {
+  cfg.channels.imessage.dbPath = path.join(homeDir, "Library", "Messages", "chat.db");
+}
 if (!cfg.channels.imessage.service) cfg.channels.imessage.service = "auto";
 cfg.channels.imessage.dmPolicy = dmPolicy;
+if (cfg.channels.imessage.includeAttachments === undefined) cfg.channels.imessage.includeAttachments = true;
+if (!cfg.channels.imessage.groupPolicy) cfg.channels.imessage.groupPolicy = "allowlist";
 
 if (!cfg.channels.imessage.accounts || typeof cfg.channels.imessage.accounts !== "object") {
   cfg.channels.imessage.accounts = {};
@@ -125,7 +132,6 @@ if (!cfg.channels.imessage.accounts.default || typeof cfg.channels.imessage.acco
 cfg.channels.imessage.accounts.default.cliPath = cliPath;
 if (!cfg.channels.imessage.accounts.default.service) cfg.channels.imessage.accounts.default.service = "auto";
 cfg.channels.imessage.accounts.default.dmPolicy = dmPolicy;
-const homeDir = String(process.env.HOME || "").trim() || os.homedir();
 if (
   typeof cfg.channels.imessage.accounts.default.dbPath !== "string" ||
   !cfg.channels.imessage.accounts.default.dbPath.trim()

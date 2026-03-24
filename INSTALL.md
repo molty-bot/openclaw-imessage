@@ -6,12 +6,10 @@
 2. **Messages.app** signed in to iMessage
 3. **OpenClaw** installed
 
-## Step 1: Install Skill Bundle
+## Step 1: Clone the Skill
 
 ```bash
-mkdir -p ~/.openclaw/skills
-curl -fL -o /tmp/imessage-1.0.5.skill https://github.com/interagents-ai/openclaw-imessage-skill/releases/download/v1.0.5/imessage-1.0.5.skill
-unzip -o /tmp/imessage-1.0.5.skill -d ~/.openclaw/skills
+git clone https://github.com/molty-bot/openclaw-imessage.git ~/.openclaw/skills/imessage
 ```
 
 ## Step 2: Configure Runtime (Poller + Converter)
