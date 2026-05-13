@@ -119,6 +119,87 @@ function decodeSqlEscapes(s) {
     .replaceAll("<<CR>>", "\r");
 }
 
+function isLikelyTypedStreamMetadata(value) {
+  const s = String(value || "").trim();
+  if (!s) return true;
+  const known = new Set([
+    "streamtyped",
+    "NSAttributedString",
+    "NSObject",
+    "NSString",
+    "NSMutableString",
+    "NSDictionary",
+    "NSMutableDictionary",
+    "NSNumber",
+    "NSValue",
+    "NSArray",
+    "NSMutableArray",
+  ]);
+  if (known.has(s)) return true;
+  if (s.startsWith("__kIM")) return true;
+  if (/^[+*#~._-]$/.test(s)) return true;
+  return false;
+}
+
+function isPlausibleAttributedBodyText(value) {
+  const s = String(value || "").trim();
+  if (!s || isLikelyTypedStreamMetadata(s)) return false;
+  if (s.includes("�")) return false;
+  if (!/[\p{L}\p{N}\p{Emoji_Presentation}\p{Extended_Pictographic}]/u.test(s)) return false;
+  return true;
+}
+
+function decodeTypedStreamCString(buf, markerOffset) {
+  if (!buf || markerOffset < 0) return "";
+  const searchStart = markerOffset;
+  const searchEnd = Math.min(buf.length, markerOffset + 256);
+
+  // NeXT typedstream encodes the NSString payload as a C string marker (`+`),
+  // followed by a byte length for the common short-message case, then UTF-8.
+  // Example bytes around the payload: `NSString ... 2b 0e 41 72 65 ...`.
+  for (let i = searchStart; i < searchEnd - 2; i++) {
+    if (buf[i] !== 0x2b) continue; // '+' string marker
+    const len = buf[i + 1];
+    if (!len || len > 240 || i + 2 + len > buf.length) continue;
+    const candidate = buf.subarray(i + 2, i + 2 + len).toString("utf8").trim();
+    if (isPlausibleAttributedBodyText(candidate)) return candidate;
+  }
+
+  return "";
+}
+
+function extractPrintableTypedStreamText(buf, markerOffset) {
+  if (!buf || markerOffset < 0) return "";
+  const raw = buf.subarray(markerOffset).toString("utf8");
+  const candidates = raw
+    .replace(/[\x00-\x1f\x7f-\x9f]+/g, "\n")
+    .split(/\n+/g)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (isPlausibleAttributedBodyText(candidate)) return candidate;
+  }
+  return "";
+}
+
+function decodeAttributedBodyHex(hex) {
+  const clean = String(hex || "").trim();
+  if (!clean) return "";
+  try {
+    const buf = Buffer.from(clean, "hex");
+    if (!buf.length) return "";
+
+    const nsStringMarker = Buffer.from("NSString", "utf8");
+    const marker = buf.indexOf(nsStringMarker);
+    const start = marker >= 0 ? marker + nsStringMarker.length : 0;
+
+    return decodeTypedStreamCString(buf, start) || extractPrintableTypedStreamText(buf, start);
+  } catch {
+    return "";
+  }
+}
+
 function sanitizeInboundText(text, attachments) {
   const raw = text == null ? "" : String(text);
   if (!raw) return "";
@@ -618,6 +699,7 @@ function buildPollQuery({ lastMessageTime, includeAttachments }) {
   const baseSelect = [
     "message.ROWID as message_id",
     "REPLACE(REPLACE(REPLACE(COALESCE(message.text, ''), CHAR(13), '<<CR>>'), CHAR(10), '<<LF>>'), '|', '<<PIPE>>') as text",
+    "hex(message.attributedBody) as attributed_body_hex",
     "message.date",
     "message.is_from_me",
     "handle.id as sender",
@@ -771,17 +853,18 @@ async function runRpcServer({ dbPath }) {
 
     for (const line of lines) {
       const parts = line.split("|");
-      const baseCount = includeAttachments ? 12 : 9;
+      const baseCount = includeAttachments ? 13 : 10;
       if (parts.length < baseCount) continue;
 
       const messageId = parts[0];
-      const text = decodeSqlEscapes(parts[1] ?? "");
-      const dateStr = parts[2] ?? "";
-      const sender = parts[4] ?? "";
-      const chatId = parts[5] ?? "";
-      const chatIdentifier = decodeSqlEscapes(parts[6] ?? "");
-      const displayName = decodeSqlEscapes(parts[7] ?? "");
-      const assocType = parts[8] ?? "0";
+      const textFromColumn = decodeSqlEscapes(parts[1] ?? "");
+      const text = textFromColumn || decodeAttributedBodyHex(parts[2] ?? "");
+      const dateStr = parts[3] ?? "";
+      const sender = parts[5] ?? "";
+      const chatId = parts[6] ?? "";
+      const chatIdentifier = decodeSqlEscapes(parts[7] ?? "");
+      const displayName = decodeSqlEscapes(parts[8] ?? "");
+      const assocType = parts[9] ?? "0";
 
       if (!messageId || !dateStr) continue;
       if (assocType && assocType !== "0") continue; // skip reactions/system associated messages
@@ -815,9 +898,9 @@ async function runRpcServer({ dbPath }) {
       }
 
       if (includeAttachments) {
-        const filename = decodeSqlEscapes(parts[9] ?? "");
-        const mimeType = parts[10] ?? "";
-        const attachmentId = parts[11] ?? "";
+        const filename = decodeSqlEscapes(parts[10] ?? "");
+        const mimeType = parts[11] ?? "";
+        const attachmentId = parts[12] ?? "";
         const attachmentPath = normalizeAttachmentPath(filename);
         if (attachmentPath) {
           let missing = false;
