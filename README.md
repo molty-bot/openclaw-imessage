@@ -129,6 +129,8 @@ Then check:
 ~/.openclaw/skills/imessage/native-applescript.mjs status --json
 ```
 
+Agents should only promise or call tapback actions when `status --json` reports reaction support available. If the native backend reports `advanced_features: false` and BlueBubbles is not configured, tapbacks are unavailable and the agent should answer with a normal text reply instead.
+
 ### Direct reply behavior
 
 For iMessage DMs and tiny status checks, configure the receiving agent to send the visible reply first and stop unless deeper work was requested. The poller also retries inbound notifications for a bounded window when OpenClaw is busy, using the same message id so accepted duplicates dedupe safely.

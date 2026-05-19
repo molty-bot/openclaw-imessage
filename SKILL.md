@@ -179,6 +179,8 @@ export OPENCLAW_IMESSAGE_BLUEBUBBLES_PASSWORD="your-server-password"
 
 Without one of those backends, normal AppleScript sending and SQLite receiving still work, but tapbacks will return a clear unsupported error.
 
+Agents must treat tapbacks as capability-gated. Before promising or attempting a reaction, check `native-applescript.mjs status --json` or rely on the current channel capability metadata. If `advanced_features` is false and BlueBubbles is not configured, do not call a reaction action; send a normal text reply explaining that tapbacks are unavailable on this Mac.
+
 ### Direct Reply Behavior
 
 For inbound iMessage direct chats and tiny status checks, instruct the receiving agent to send the visible reply first and stop unless the user asked for deeper work. This keeps short iMessage turns from lingering in an active session and blocking the next inbound message.
