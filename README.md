@@ -1,10 +1,10 @@
 # OpenClaw iMessage Skill
 
-Native macOS iMessage integration for [OpenClaw](https://github.com/openclaw/openclaw) using AppleScript and SQLite polling. No external CLI dependencies — everything runs from a single `native-applescript.mjs` file.
+Native macOS iMessage integration for [OpenClaw](https://github.com/openclaw/openclaw) using AppleScript and SQLite polling. Normal send/receive runs from a single `native-applescript.mjs` file; optional tapbacks can use external `imsg` or BlueBubbles.
 
 ## What's Inside
 
-- **native-applescript.mjs** — The complete iMessage backend: sends via AppleScript, receives via SQLite polling, implements `imsg rpc`-compatible JSON-RPC over stdio
+- **native-applescript.mjs** — The complete iMessage backend: sends via AppleScript, receives via SQLite polling, implements `imsg rpc`-compatible JSON-RPC over stdio plus newer action commands (`status`, `tapback`, `send-rich`, `send-attachment`)
 - **setup.sh** — One-command installer that configures `openclaw.json`
 - **client-native.mjs** — Standalone AppleScript client (for custom integrations)
 - **convert-heic.sh** — HEIC → JPEG conversion (uses `sips`, ImageMagick fallback)
@@ -67,8 +67,9 @@ node receive-messages.mjs
 OpenClaw spawns `native-applescript.mjs rpc` as a child process and communicates via JSON-RPC over stdio:
 
 1. **Sending** — AppleScript tells Messages.app to send (text + attachments)
-2. **Receiving** — SQLite polling on `chat.db` detects new messages, emits them as JSON-RPC notifications
-3. **State** — Poll position saved to `~/.openclaw/imessage-poll-state.json` so restarts don't reprocess old messages
+2. **Receiving** — SQLite polling on `chat.db` detects new messages and rich attachment metadata, emits them as JSON-RPC notifications
+3. **Reactions** — Tapbacks route through external `imsg` when the private bridge is available, or through BlueBubbles when configured
+4. **State** — Poll position saved to `~/.openclaw/imessage-poll-state.json` so restarts don't reprocess old messages
 
 ### Supported RPC methods
 
@@ -104,14 +105,33 @@ After running `setup.sh`, your `openclaw.json` will contain:
 ## Features
 
 ✅ Send text messages
-✅ Send images and files (HEIC auto-converted to JPEG)
+✅ Send images and files
 ✅ Receive messages in real-time (SQLite polling)
-✅ Attachment ingestion (inbound media)
+✅ Attachment ingestion with media placeholders and metadata
+✅ HEIC → JPEG and CAF → M4A inbound conversion
+✅ Optional tapbacks/reactions via `imsg` or BlueBubbles
 ✅ Group chat detection and routing
 ✅ Duplicate message prevention
 ✅ Poll state persistence across restarts
-✅ No external CLI dependencies (no `imsg` needed)
+✅ No external CLI dependency for normal messaging
 ✅ Compatible with OpenClaw's `imsg rpc` protocol
+
+### Optional BlueBubbles reactions
+
+```bash
+export OPENCLAW_IMESSAGE_BLUEBUBBLES_URL="http://127.0.0.1:1234"
+export OPENCLAW_IMESSAGE_BLUEBUBBLES_PASSWORD="your-server-password"
+```
+
+Then check:
+
+```bash
+~/.openclaw/skills/imessage/native-applescript.mjs status --json
+```
+
+### Direct reply behavior
+
+For iMessage DMs and tiny status checks, configure the receiving agent to send the visible reply first and stop unless deeper work was requested. The poller also retries inbound notifications for a bounded window when OpenClaw is busy, using the same message id so accepted duplicates dedupe safely.
 
 ## Troubleshooting
 

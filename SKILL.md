@@ -1,27 +1,32 @@
 ---
 name: imessage
-description: "Two-way iMessage integration using native macOS AppleScript. Send messages, handle attachments (HEIC auto-conversion), and receive messages via SQLite polling. No CLI dependencies required."
+description: "Two-way iMessage integration using native macOS AppleScript. Send messages, handle richer attachments, receive messages via SQLite polling, and optionally route tapbacks through imsg or BlueBubbles."
 ---
 
 # iMessage Skill (Native AppleScript)
 
-Full two-way iMessage integration for macOS using native AppleScript and SQLite polling. No external CLI tools required (like `imsg` or `pymobiledevice3`).
+Full two-way iMessage integration for macOS using native AppleScript and SQLite polling. The normal send/receive path has no external CLI dependency. Advanced tapbacks can optionally use the OpenClaw `imsg` private bridge or a local BlueBubbles server.
 
 ## Features
 
 - ✅ **Send messages** via AppleScript (no external tools)
 - ✅ **Receive messages** via SQLite polling of Messages database
-- ✅ **Image attachments** with HEIC → JPEG auto-conversion
+- ✅ **Media attachments** with HEIC → JPEG and CAF → M4A auto-conversion
+- ✅ **Attachment recognition** with `guid`, transfer name, UTI, byte size, MIME sniffing, and media placeholders
+- ✅ **Tapback command surface** compatible with newer OpenClaw `imsg` actions
+- ✅ **Optional reactions backend** via external `imsg` or BlueBubbles
+- ✅ **Real chat listing** for action target resolution
 - ✅ **Group chat support** (detect and handle group messages)
 - ✅ **Duplicate prevention** (tracks message IDs to avoid re-processing)
-- ✅ **No external iMessage CLI dependencies** (no `imsg`, no `pymobiledevice3`)
+- ✅ **No external iMessage CLI dependency for normal messaging**
 
 ## When to Use
 
 - User wants iMessage integration on macOS
 - Alternative to `imsg` CLI or `pymobiledevice3`
-- Need image attachment support with HEIC conversion
+- Need media attachment support with HEIC/audio conversion
 - Want reliable two-way messaging without external dependencies
+- Want optional tapbacks/reactions using `imsg` or BlueBubbles when available
 
 ## Requirements
 
@@ -40,6 +45,9 @@ The Mac must grant these permissions to **Terminal** (or your shell app):
 - macOS (tested on macOS 14+)
 - Optional ImageMagick fallback (HEIC conversion): `brew install imagemagick`
 - Messages.app must be signed in to iMessage
+- Optional tapbacks:
+  - `imsg` 0.9.0+ with private bridge available, or
+  - BlueBubbles Server with `OPENCLAW_IMESSAGE_BLUEBUBBLES_URL` and `OPENCLAW_IMESSAGE_BLUEBUBBLES_PASSWORD`
 
 ## Installation
 
@@ -60,6 +68,8 @@ unzip -o /tmp/imessage-1.0.5.skill -d ~/.openclaw/skills
 This sets `cliPath` to this skill's `native-applescript.mjs`, which includes:
 - SQLite poller for inbound messages
 - HEIC converter (`sips`, with ImageMagick fallback)
+- CAF audio converter (`afconvert`)
+- OpenClaw-compatible `status`, `tapback`, `send-rich`, and `send-attachment` commands
 - DM policy defaults to `open` with `allowFrom=["*"]` (no pairing prompt)
 
 ### 3. Grant Permissions
@@ -128,7 +138,13 @@ Polls `~/Library/Messages/chat.db` every 2 seconds using SQLite queries:
 2. If attachment is HEIC, convert to JPEG using `sips` (and fallback to ImageMagick)
 3. Provide converted path in notification
 
-### HEIC Conversion
+### Media Recognition
+
+Inbound attachment rows include filename, MIME type, attachment GUID, transfer name, UTI, and byte size when available. If Messages stores a media-only row before its attachment is indexed, the poller retries a short lookback window instead of emitting an empty message.
+
+Media-only inbound messages are surfaced as placeholders like `<media:image>`, `<media:video>`, `<media:audio>`, or `<media:attachment>` so the agent can reason about the payload even when there is no caption text.
+
+### HEIC and Audio Conversion
 
 When receiving HEIC images:
 
@@ -138,7 +154,36 @@ When receiving HEIC images:
 
 /usr/bin/sips -s format jpeg input.heic --out output.jpg
 # Fallback (optional): magick convert input.heic -quality 85 output.jpg
+
+/usr/bin/afconvert -f m4af -d aac input.caf output.m4a
 ```
+
+### Tapbacks / Reactions
+
+The runtime exposes the newer OpenClaw action commands:
+
+```bash
+~/.openclaw/skills/imessage/native-applescript.mjs status --json
+~/.openclaw/skills/imessage/native-applescript.mjs tapback --chat "iMessage;-;+1234567890" --message "message-guid" --kind like --json
+```
+
+Tapbacks require one of:
+
+1. External `imsg` with `status --json` reporting `advanced_features: true` and `v2_ready: true`
+2. BlueBubbles configured with:
+
+```bash
+export OPENCLAW_IMESSAGE_BLUEBUBBLES_URL="http://127.0.0.1:1234"
+export OPENCLAW_IMESSAGE_BLUEBUBBLES_PASSWORD="your-server-password"
+```
+
+Without one of those backends, normal AppleScript sending and SQLite receiving still work, but tapbacks will return a clear unsupported error.
+
+### Direct Reply Behavior
+
+For inbound iMessage direct chats and tiny status checks, instruct the receiving agent to send the visible reply first and stop unless the user asked for deeper work. This keeps short iMessage turns from lingering in an active session and blocking the next inbound message.
+
+The native poller also keeps a short in-memory retry queue for inbound notifications. If OpenClaw is momentarily busy, it re-emits the same message id for a bounded window; OpenClaw's inbound dedupe collapses accepted duplicates.
 
 ## Files in This Skill
 
@@ -384,16 +429,19 @@ Received messages follow OpenClaw's standard format:
 
 ## Known Limitations
 
-1. **Reactions not supported** - Filtering them out to avoid noise
-2. **Read receipts not supported** - No callback when messages are read
-3. **Typing indicators not supported** - AppleScript doesn't expose this
-4. **macOS only** - Requires Messages.app (no iOS/iPadOS)
-5. **Messages.app must be running** - AppleScript requires the app to be active
+1. **Tapbacks require a backend** - Use external `imsg` private bridge or BlueBubbles
+2. **Edit/unsend/group private actions require external `imsg`** - BlueBubbles fallback currently covers reactions only
+3. **Read receipts not supported in native fallback** - No callback when messages are read
+4. **Typing indicators not supported in native fallback** - AppleScript doesn't expose this
+5. **macOS only** - Requires Messages.app (no iOS/iPadOS)
+6. **Messages.app must be running** - AppleScript requires the app to be active
 
 ## Security Notes
 
 - ✅ **No remote access** - All operations local to macOS
-- ✅ **No API keys required** - Uses built-in Messages.app
+- ✅ **No API keys required for native path** - Uses built-in Messages.app
+- ✅ **Safe process execution** - Uses `execFile` argument arrays, not shell interpolation
+- ⚠️ **BlueBubbles password** - Store only in local environment/config and prefer localhost/VPN access
 - ⚠️ **Full Disk Access required** - Grants read access to entire disk (required for `chat.db`)
 - ⚠️ **Accessibility permission** - Allows AppleScript to control Messages.app
 

@@ -76,6 +76,10 @@ if ! command -v sips >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! command -v afconvert >/dev/null 2>&1; then
+  echo "Warning: afconvert not found (CAF voice-message conversion will be skipped)." >&2
+fi
+
 if ! command -v magick >/dev/null 2>&1; then
   echo "Warning: ImageMagick not found (optional fallback for HEIC conversion)." >&2
   echo "Install with: brew install imagemagick" >&2
