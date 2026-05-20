@@ -24,6 +24,8 @@ What this does:
 - Sets DM policy to `open` with `allowFrom=["*"]` (no pairing prompt for customer DMs)
 - Uses the built-in SQLite poller in `native-applescript.mjs`
 - Enables HEIC converter flow (`sips` first, ImageMagick fallback)
+- Enables richer inbound media recognition and CAF audio conversion (`afconvert`)
+- Exposes optional reaction/action commands compatible with newer OpenClaw iMessage
 
 If you want ImageMagick fallback converter:
 
@@ -117,6 +119,23 @@ openclaw gateway restart
 ```bash
 brew install imagemagick
 ~/.openclaw/skills/imessage/setup.sh
+```
+
+### Tapbacks/reactions unavailable
+
+Normal iMessage send/receive does not require extra tools. Tapbacks need one of:
+
+```bash
+brew upgrade imsg
+imsg status --json
+```
+
+or a BlueBubbles server:
+
+```bash
+export OPENCLAW_IMESSAGE_BLUEBUBBLES_URL="http://127.0.0.1:1234"
+export OPENCLAW_IMESSAGE_BLUEBUBBLES_PASSWORD="your-server-password"
+~/.openclaw/skills/imessage/native-applescript.mjs status --json
 ```
 
 ### Messages not appearing
