@@ -69,7 +69,7 @@ OpenClaw spawns `native-applescript.mjs rpc` as a child process and communicates
 1. **Sending** — AppleScript tells Messages.app to send (text + attachments)
 2. **Receiving** — SQLite polling on `chat.db` detects new messages and rich attachment metadata, emits them as JSON-RPC notifications
 3. **Reactions** — Tapbacks route through external `imsg` when the private bridge is available, or through BlueBubbles when configured
-4. **State** — Poll position saved to `~/.openclaw/imessage-poll-state.json` so restarts don't reprocess old messages
+4. **State** — Poll position and recent message IDs are saved to `~/.openclaw/imessage-poll-state.json` so restarts don't reprocess old messages
 
 ### Supported RPC methods
 
@@ -134,6 +134,8 @@ Agents should only promise or call tapback actions when `status --json` reports 
 ### Direct reply behavior
 
 For iMessage DMs and tiny status checks, configure the receiving agent to send the visible reply first and stop unless deeper work was requested. The poller also retries inbound notifications for a bounded window when OpenClaw is busy, using the same message id so accepted duplicates dedupe safely.
+
+Recent inbound message IDs are persisted with the poll state, so an iMessage channel restart does not replay an already handled direct message. The startup lookback defaults to 60 seconds; set `OPENCLAW_IMESSAGE_INITIAL_LOOKBACK_SECONDS` only if you intentionally need a wider cold-start catch-up window.
 
 ## Troubleshooting
 

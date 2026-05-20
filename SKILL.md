@@ -123,7 +123,7 @@ Polls `~/Library/Messages/chat.db` every 2 seconds using SQLite queries:
 
 1. Query messages newer than `lastMessageTime`
 2. Filter out reactions and system messages
-3. Deduplicate using `knownMessageIds` set
+3. Deduplicate using a persisted recent message-id cache
 4. Emit notifications to OpenClaw
 
 ### Image Attachments
@@ -185,7 +185,9 @@ Agents must treat tapbacks as capability-gated. Before promising or attempting a
 
 For inbound iMessage direct chats and tiny status checks, instruct the receiving agent to send the visible reply first and stop unless the user asked for deeper work. This keeps short iMessage turns from lingering in an active session and blocking the next inbound message.
 
-The native poller also keeps a short in-memory retry queue for inbound notifications. If OpenClaw is momentarily busy, it re-emits the same message id for a bounded window; OpenClaw's inbound dedupe collapses accepted duplicates.
+The native poller also keeps a short retry queue for inbound notifications. If OpenClaw is momentarily busy, it re-emits the same message id for a bounded window; OpenClaw's inbound dedupe collapses accepted duplicates.
+
+Replay protection is persisted in `~/.openclaw/imessage-poll-state.json` along with `lastMessageTime`, so restarting the channel does not replay recently handled messages into the agent. The startup lookback defaults to 60 seconds and can be adjusted with `OPENCLAW_IMESSAGE_INITIAL_LOOKBACK_SECONDS`.
 
 ## Files in This Skill
 

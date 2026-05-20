@@ -1431,20 +1431,29 @@ async function runRpcServer({ dbPath }) {
   let subscriptionId = null;
   let pollTimer = null;
   const debugPollLogs = isTruthyEnv(process.env.OPENCLAW_IMESSAGE_DEBUG);
-  const notificationRetryAttempts = parsePositiveIntEnv("OPENCLAW_IMESSAGE_NOTIFY_RETRY_ATTEMPTS", 12);
-  const notificationRetryIntervalMs = parsePositiveIntEnv("OPENCLAW_IMESSAGE_NOTIFY_RETRY_INTERVAL_MS", 30_000);
+  const notificationRetryAttempts = parsePositiveIntEnv("OPENCLAW_IMESSAGE_NOTIFY_RETRY_ATTEMPTS", 3);
+  const notificationRetryIntervalMs = parsePositiveIntEnv("OPENCLAW_IMESSAGE_NOTIFY_RETRY_INTERVAL_MS", 10_000);
+  const initialLookbackSeconds = BigInt(parsePositiveIntEnv("OPENCLAW_IMESSAGE_INITIAL_LOOKBACK_SECONDS", 60));
+  const maxKnownMessageIds = parsePositiveIntEnv("OPENCLAW_IMESSAGE_SEEN_CACHE_SIZE", 2000);
 
   // Track date in Apple epoch ns (BigInt).
   // Persist lastMessageTime to disk so restarts don't miss messages.
   const STATE_FILE = path.join(os.homedir(), ".openclaw", "imessage-poll-state.json");
   const nowAppleNs = unixMsToAppleNs(BigInt(Date.now()));
-  let lastMessageTime = nowAppleNs - 1800n * NS_PER_S; // 30 min lookback default
+  let lastMessageTime = nowAppleNs - initialLookbackSeconds * NS_PER_S;
+  let restoredSeenMessageIds = [];
   try {
     const stateRaw = await fs.readFile(STATE_FILE, "utf8");
     const state = JSON.parse(stateRaw);
+    const persistedIds = Array.isArray(state.seenMessageIds)
+      ? state.seenMessageIds
+      : Array.isArray(state.knownMessageIds)
+        ? state.knownMessageIds
+        : [];
+    restoredSeenMessageIds = persistedIds.map((id) => String(id)).filter(Boolean).slice(-maxKnownMessageIds);
     if (state.lastMessageTime) {
       const saved = BigInt(state.lastMessageTime);
-      // Use saved time if it's within last 24 hours, otherwise use 30 min lookback
+      // Use saved time if it's within last 24 hours, otherwise use the short startup lookback.
       if (saved > nowAppleNs - 86400n * NS_PER_S && saved < nowAppleNs) {
         lastMessageTime = saved;
         logErr(`[poll] restored lastMessageTime from state file: ${saved.toString()}`);
@@ -1452,13 +1461,24 @@ async function runRpcServer({ dbPath }) {
     }
   } catch { /* no state file yet, use default */ }
   if (lastMessageTime < 0n) lastMessageTime = 0n;
-  const knownMessageIds = new Set();
+  const knownMessageIds = new Set(restoredSeenMessageIds);
   const pendingNotifications = new Map();
 
   async function saveState() {
     try {
-      await fs.writeFile(STATE_FILE, JSON.stringify({ lastMessageTime: lastMessageTime.toString(), updatedAt: new Date().toISOString() }));
+      await fs.writeFile(STATE_FILE, JSON.stringify({
+        lastMessageTime: lastMessageTime.toString(),
+        seenMessageIds: Array.from(knownMessageIds).slice(-maxKnownMessageIds),
+        updatedAt: new Date().toISOString(),
+      }));
     } catch (e) { logErr(`[poll] failed to save state: ${e}`); }
+  }
+
+  function pruneKnownMessageIds() {
+    if (knownMessageIds.size <= maxKnownMessageIds) return;
+    const keep = Array.from(knownMessageIds).slice(-Math.max(1, Math.floor(maxKnownMessageIds * 0.75)));
+    knownMessageIds.clear();
+    for (const id of keep) knownMessageIds.add(id);
   }
 
   function emitPendingNotification(messageId, force = false) {
@@ -1673,14 +1693,8 @@ async function runRpcServer({ dbPath }) {
 
       if (knownMessageIds.has(rec.message_id)) continue;
       knownMessageIds.add(rec.message_id);
-
-      // Keep memory bounded.
-      if (knownMessageIds.size > 2000) {
-        // Evict oldest-ish by recreating set from the tail. Order in Set is insertion order.
-        const keep = Array.from(knownMessageIds).slice(-1500);
-        knownMessageIds.clear();
-        for (const id of keep) knownMessageIds.add(id);
-      }
+      pruneKnownMessageIds();
+      saveState();
 
       const msg = buildMessageObject(rec, includeAttachments);
       queuePendingNotification(rec.message_id, msg);
